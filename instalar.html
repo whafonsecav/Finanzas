@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Descargar Finanzas</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="theme-color" content="#0f766e">
+<style>body{margin:0;font:18px/1.5 system-ui,sans-serif;color:#1b2530;background:#f4f5f3}main{max-width:460px;margin:auto;padding:28px 20px}img{width:80px;border-radius:18px}h1{font-size:28px;line-height:1.2;margin:14px 0 20px}.f{background:#fff;border:1px solid #d8dcd8;border-radius:14px;padding:16px;margin-bottom:20px}.f b{display:block;font-size:21px}.f small{color:#55606a;font-size:15px}button,.b{display:block;box-sizing:border-box;width:100%;min-height:54px;margin:0 0 12px;padding:14px;border:2px solid #0f766e;border-radius:14px;font:600 18px system-ui;text-align:center;text-decoration:none;cursor:pointer;background:#fff;color:#0f766e}.p{background:#0f766e;color:#fff}a{color:#0f766e}:focus-visible{outline:3px solid #e0912f;outline-offset:2px}</style></head>
+<body><main><img src="icons/icon-192.png" alt=""><h1>Finanzas</h1>
+<div class="f"><small>Última actualización</small><b id="fecha">Consultando…</b><small id="ver"></small></div>
+<p id="nota" hidden></p>
+<button class="p" id="inst">Descargar app</button><button id="act">Actualizar y abrir</button>
+<p id="msg" role="status"></p><p><a href="https://whafonsecav.github.io/SanFrancisco/instalar.html">Descargar también San Francisco</a></p></main>
+<script>
+var P = null, $ = function (i) { return document.getElementById(i); }, ios = /iPhone|iPad/.test(navigator.userAgent), llave = null;
+try { llave = localStorage.getItem('fin_key'); } catch (e) { }
+if (!llave) { $('nota').hidden = false; $('nota').textContent = 'En un celular nuevo, después de instalarla escanea el código QR del celular que ya la tiene.'; }
+// La fecha es la que da GitHub al publicar: no se escribe a mano.
+fetch('data/plan.enc.json?x=' + Date.now(), { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+  var d = new Date(r.headers.get('Last-Modified')); if (!r.ok || isNaN(d)) throw 0;
+  $('fecha').textContent = d.toLocaleString('es-CO', { timeZone: 'America/Bogota', weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+}).catch(function () { $('fecha').textContent = 'No se pudo consultar. Revisa el internet.'; });
+fetch('app.js?x=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) { var m = t.match(/(?:APP_VERSION|var V) = '([^']+)'/); if (m) $('ver').textContent = 'Versión ' + m[1] + ' · hora de Bogotá'; }).catch(function () { });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); P = e; });
+addEventListener('appinstalled', function () { $('msg').textContent = 'Lista. Busca el ícono en la pantalla del celular.'; });
+$('inst').onclick = function () {
+  if (P) { P.prompt(); P = null; return; }
+  $('msg').textContent = ios ? 'En iPhone: abre la app en Safari, toca Compartir y luego «Agregar a inicio».' : 'Si ya tienes el ícono, ya está instalada: toca «Actualizar y abrir». Si no, toca los tres puntos de Chrome → «Agregar a pantalla principal» → «Instalar».';
+};
+$('act').onclick = async function () {
+  this.textContent = 'Actualizando…';
+  try { var r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); if (navigator.onLine) { var c = await caches.open('fin-shell-v13'); await Promise.all(['./', 'index.html', 'data/plan.enc.json'].map(function (u) { return c.add(new Request(u, { cache: 'reload' })); })); } } catch (e) { }
+  location.href = './';
+};
+</script></body></html>

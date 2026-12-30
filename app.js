@@ -78,7 +78,7 @@ function discreto(p) {
     if (!re.test(s)) return s;
     return s.split(/(?<=[.!?:;»])\s+/).filter(function (z) { return !re.test(z); }).join(' ') || 'Nota personal';
   }
-  function w(o) { if (typeof o === 'string') return tx(o); if (Array.isArray(o)) return o.map(w); if (o && typeof o === 'object') { var n = {}, pv = typeof o.titulo === 'string' && re.test(o.titulo) && o.fecha && !/San Francisco/.test(o.titulo); if (pv) o = Object.assign({}, o, { detalle: '', porque: '', guia: undefined }); for (var k in o) n[k] = k === 'disc' || k === 'id' ? o[k] : w(o[k]); return n; } return o; }
+  function w(o) { if (typeof o === 'string') return tx(o); if (Array.isArray(o)) return o.filter(function (x) { return !(x && x.priv); }).map(w); if (o && typeof o === 'object') { var n = {}, pv = typeof o.titulo === 'string' && re.test(o.titulo) && o.fecha && !/San Francisco/.test(o.titulo); if (pv) o = Object.assign({}, o, { detalle: '', porque: '', guia: undefined }); for (var k in o) if (!(o[k] && o[k].priv)) n[k] = k === 'disc' || k === 'id' ? o[k] : w(o[k]); return n; } return o; }
   return w(p);
 }
 function montar(real) {
@@ -596,6 +596,7 @@ function vMetas() {
   if (m.id === 'planb') html += escCard();
   var GM = { viaje: 'sf', boda: 'boda', luna: 'cancun', deudas: 'deudas', credito: 'refi_ofertas', u: 'cesantias', vivienda: 'apto', papas: 'papas', planb: 'modo_b' };
   if (m.resumen) html += '<div class="card"><p style="margin:0">' + esc(m.resumen) + '</p>' + (GM[m.id] && (PLAN.guias || {})[GM[m.id]] ? '<button class="ac-guia" data-guia="' + GM[m.id] + '">📘 Cómo funciona, paso a paso</button>' : '') + '</div>';
+  (m.extra || []).forEach(function (x) { html += '<div class="card"><button class="ac-guia" data-guia="' + x.guia + '">' + esc(x.t) + '</button></div>'; });
   if (m.proyeccion && m.proyeccion.length) html += '<div class="card"><h2><span class="tt"><span class="ic">📈</span>' + (m.id === 'deudas' ? 'Cómo baja' : 'Cómo crece') + '</span></h2>' + areaChart(m.proyeccion.map(function (p) { return { k: p.mes, v: p.saldo }; }), [], { label: m.nombre }) + '</div>';
   if (m.id === 'viaje' && PLAN.viajeUrl) html += '<div class="card"><p style="margin:0 0 .6rem">Todo el viaje, un paso a la vez: qué comprar antes, rutas, costos, papeles y hotel.</p><a class="btn block" target="_blank" rel="noopener" style="text-align:center;text-decoration:none" href="' + esc(PLAN.viajeUrl) + '">Abrir la app San Francisco</a></div>';
   if (m.oferta) html += ofertaHTML();
@@ -611,15 +612,18 @@ function guiaHTML(key) {
   var g = (PLAN.guias || {})[key]; if (!g) return '<p>Sin guía.</p><button class="btn block" id="mclose">Cerrar</button>';
   function sec(ic, t, body) { return body ? '<div class="g-sec"><div class="g-h">' + ic + ' ' + t + '</div>' + body + '</div>' : ''; }
   return '<div class="guia"><div class="g-tag">📘 Guía paso a paso</div><h2>' + esc(g.titulo) + '</h2><p class="g-que">' + esc(g.que) + '</p>' +
+    (g.fotos || []).map(function (f) { return '<div class="g-foto"><img src="' + f.img + '" alt="' + esc(f.n) + '"><h3>' + esc(f.n) + ' <b>' + esc(f.precio) + '</b></h3>' + f.t.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>'; }).join('') +
     sec('🪜', 'Cómo se hace', '<ol class="g-pasos">' + (g.pasos || []).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ol>') +
     sec('🙋', '¿Quién lo hace?', '<p>' + esc(g.quien) + '</p>') +
     sec('💸', '¿Cuesta algo o te descuentan algo?', '<p>' + esc(g.costo) + '</p>') +
     sec('🔁', '¿De dónde sale o a dónde llega la plata?', '<p>' + esc(g.plata) + '</p>') +
-    (g.secciones || []).map(function (s) { var tag = s.ol ? 'ol' : 'ul'; return sec('📌', esc(s.t), '<' + tag + ' class="g-ojo">' + s.items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '>'); }).join('') +
+    (g.secciones || []).map(function (s) { var tag = s.ol ? 'ol' : 'ul'; return sec('📌', esc(s.t), s.copia ? '<div class="g-copia">' + esc(s.copia) + '</div><button class="btn small" data-copia>Copiar mensaje</button>' : '<' + tag + ' class="g-ojo">' + s.items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</' + tag + '>'); }).join('') +
     ((g.ojo || []).length ? sec('⚠️', 'Ojo', '<ul class="g-ojo">' + g.ojo.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ul>') : '') +
     '<button class="btn block" id="mclose" style="margin-top:.9rem">Entendido</button></div>';
 }
 function abrirGuia(key) { openModal(guiaHTML(key)); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0; }
+
+document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-copia]'); if (!b) return; navigator.clipboard.writeText(b.previousElementSibling.textContent).then(function () { b.textContent = 'Copiado ✓'; }, function () { toast('Mantén presionado el texto para copiarlo'); }); });
 
 /* ---------- Ruta: lo que pasa ESE día ---------- */
 function diaHTML(f, guia) {

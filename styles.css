@@ -360,3 +360,10 @@ body::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height
 .ac-mov{margin-top:.35rem;font-size:.85rem;font-weight:700;color:var(--brand2)}
 .pos-ops{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.7rem 0}
 .pos-ops .btn small{display:block;font-weight:400;opacity:.8}
+
+.g-foto { margin: .9rem 0; }
+.g-foto img { width: 100%; border-radius: 16px; display: block; }
+.g-foto h3 { margin: .6rem 0 .2rem; }
+.g-foto h3 b { white-space: nowrap; }
+.g-foto p { margin: .25rem 0; }
+.g-copia { white-space: pre-wrap; user-select: text; -webkit-user-select: text; margin-bottom: .7rem; }

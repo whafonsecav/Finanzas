@@ -1,10 +1,10 @@
 /* Service worker: funciona sin conexión y avisa de pendientes en segundo plano cuando el sistema lo permite. */
-const CACHE = 'fin-shell-v12';
-const SHELL = ['./', 'index.html', 'styles.css?v=12', 'app.js?v=12', 'qr.js?v=12', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'fin-shell-v13';
+const SHELL = ['./', 'index.html', 'styles.css?v=13', 'app.js?v=13', 'qr.js?v=13', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'fin-meta').map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('fin-') && k !== CACHE && k !== 'fin-meta').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);

@@ -1,7 +1,7 @@
 /* Plan Finanzas v2 — PWA sin servidor. Datos cifrados (AES-256-GCM) que solo se descifran en tu dispositivo.
    El progreso (checks, gastos, saldos reales) vive en este dispositivo y se puede exportar. */
 'use strict';
-var APP_VERSION = '3.7.0';
+var APP_VERSION = '3.8.0';
 var KEY_LS = 'fin_key', STATE_LS = 'fin_state';
 function $(s) { return document.querySelector(s); }
 var view = $('#view');
@@ -64,11 +64,40 @@ function boot() {
   fetch('data/plan.enc.json?t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (enc) { return decryptPlan(enc, KEY); })
-    .then(function (plan) { PLAN = plan; PLAN_A = {}; ESC_KEYS.forEach(function (k) { PLAN_A[k] = plan[k]; }); setEsc(STATE.esc || 'A', true); start(); })
+    .then(function (plan) { RAW = plan; montar(false); start(); })
     .catch(function (e) { console.warn(e); renderLock('La clave guardada en este dispositivo no abre los datos (o no hay internet). Vuelve a escanear el QR.'); });
 }
 
+/* Vista discreta: algunos textos personales solo se ven con el código. Lo que se oculta viene dentro de los datos cifrados. */
+var RAW = null, REAL = false, REAL_T = 0;
+function discreto(p) {
+  var d = p.disc; if (!d) return p;
+  var re = new RegExp(d.tabu, 'i'), subs = d.subs.map(function (x) { return [new RegExp(x[0], 'g'), x[1]]; });
+  function tx(s) {
+    subs.forEach(function (x) { s = s.replace(x[0], x[1]); });
+    if (!re.test(s)) return s;
+    return s.split(/(?<=[.!?:;»])\s+/).filter(function (z) { return !re.test(z); }).join(' ') || 'Nota personal';
+  }
+  function w(o) { if (typeof o === 'string') return tx(o); if (Array.isArray(o)) return o.map(w); if (o && typeof o === 'object') { var n = {}, pv = typeof o.titulo === 'string' && re.test(o.titulo) && o.fecha && !/San Francisco/.test(o.titulo); if (pv) o = Object.assign({}, o, { detalle: '', porque: '', guia: undefined }); for (var k in o) n[k] = k === 'disc' || k === 'id' ? o[k] : w(o[k]); return n; } return o; }
+  return w(p);
+}
+function montar(real) {
+  REAL = real; var p = JSON.parse(JSON.stringify(RAW)); PLAN = real ? p : discreto(p); PLAN_A = {};
+  ESC_KEYS.forEach(function (k) { PLAN_A[k] = PLAN[k]; }); setEsc(STATE.esc || 'A', true);
+}
+function ocultar() { if (REAL) { closeModal(); montar(false); render(); } }
+function pedirCodigo() {
+  if (REAL) return ocultar();
+  openModal('<h2>Código</h2><input id="cod" class="inp" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Código" style="width:100%;font-size:1.6rem;text-align:center;padding:.6rem"><button class="btn block" id="codok" style="margin-top:.8rem">Entrar</button><button class="btn ghost block" id="mclose" style="margin-top:.5rem">Cerrar</button>');
+  function go2() { crypto.subtle.digest('SHA-256', new TextEncoder().encode('sf:' + $('#cod').value)).then(function (b) { var h = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); if (h === RAW.disc.pin) { REAL_T = Date.now(); closeModal(); montar(true); render(); } else { $('#cod').value = ''; toast('Código incorrecto'); } }); }
+  $('#codok').onclick = go2; $('#cod').onkeydown = function (e) { if (e.key === 'Enter') go2(); }; $('#cod').focus();
+}
+document.addEventListener('visibilitychange', function () { if (document.hidden) ocultar(); });
+document.addEventListener('click', function () { REAL_T = Date.now(); });
+setInterval(function () { if (REAL && Date.now() - REAL_T > 6e5) ocultar(); }, 3e4);
+
 function start() {
+  document.querySelector('.brand').onclick = pedirCodigo;
   $('#top').hidden = false; $('#tabs').hidden = false;
   $('#sub').textContent = 'Plan ' + PLAN.version;
   Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.onclick = function () { go(b.dataset.tab); }; });
@@ -533,6 +562,29 @@ function tablaHTML(tb) {
     tb.cols.map(function (c, i) { return '<th class="' + (tb.num && tb.num.indexOf(i) >= 0 ? 'n' : '') + '">' + esc(c) + '</th>'; }).join('') + '</tr>' +
     tb.filas.map(function (r) { var cells = r.c || r; return '<tr class="' + (r._tot ? 'tot' : '') + '">' + cells.map(function (c, i) { var isN = tb.num && tb.num.indexOf(i) >= 0; return '<td class="' + (isN ? 'n' : '') + '">' + (isN && typeof c === 'number' ? money(c) : linkify(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div></div>';
 }
+/* ---------- Crédito: ¿firmo esta oferta? ---------- */
+function ofertaHTML() {
+  function f(id, t, ph) { return '<label style="display:block;margin:.6rem 0 0">' + t + '<input id="' + id + '" inputmode="decimal" placeholder="' + ph + '" style="width:100%;font-size:1.1rem;padding:.6rem;margin-top:.2rem"></label>'; }
+  var l = (STATE.ofertas || []).map(function (o, i) { return '<li><b>' + esc(o.banco) + '</b>: ' + esc(o.res) + ' <button class="btn ghost small" data-delo="' + i + '">Borrar</button></li>'; }).join('');
+  return '<div class="card"><h2><span class="tt">¿Firmo esta oferta?</span></h2><p class="small">Copia los datos del papel que te dé el banco.</p>' + f('ob', 'Banco', 'BBVA') + f('ot', 'Tasa efectiva anual (E.A.), en %', '16,5') + f('op', 'Plazo en meses', '60') + f('os', 'Seguro al mes, en pesos', '33626') + f('oc', 'Comisión o estudio, en pesos', '0') +
+    '<label style="display:flex;gap:.6rem;margin:.8rem 0;align-items:flex-start"><input type="checkbox" id="oa" style="width:22px;height:22px;flex:none"> Por escrito dice que puedo abonar a capital sin multa y que no es reestructuración</label><button class="btn block" id="ook">Revisar oferta</button><div id="ores" role="status" aria-live="polite"></div>' + (l ? '<h3>Ofertas guardadas</h3><ul class="list-plain">' + l + '</ul>' : '') + '</div>';
+}
+function revisarOferta() {
+  var O = (PLAN.metas.filter(function (x) { return x.oferta; })[0] || {}).oferta, n = function (id) { var v = $('#' + id).value.trim(); if (id === 'ot') return parseFloat(v.replace('%', '').replace(',', '.')) || 0; return parseFloat(v.replace(/[^\d]/g, '')) || 0; };
+  var t = n('ot'), p = n('op'), sg = n('os'), co = n('oc'), no = [];
+  if (!t || !p) { $('#ores').innerHTML = '<p>Escribe la tasa E.A. y el plazo.</p>'; return; }
+  if (t < 5) { $('#ores').innerHTML = '<p>Eso parece una tasa <b>mensual</b>. Pide la tasa efectiva anual (E.A.).</p>'; return; }
+  var i = Math.pow(1 + t / 100, 1 / 12) - 1, c = O.saldo * i / (1 - Math.pow(1 + i, -p)) + sg;
+  if (t > O.ea * 100 + .001) no.push('la tasa es más alta que la que ya pagas (17,88 %)');
+  if (p < O.plazo_min) no.push('el plazo es muy corto: la cuota no deja espacio para la boda'); if (p > O.plazo_max) no.push('el plazo pasa de ' + O.plazo_max + ' meses');
+  if (c > O.max_cuota) no.push('la cuota pasa de ' + money(O.max_cuota)); if (co > 0) no.push('cobra ' + money(co) + ' de comisión: pide que la quiten'); if (sg > O.seguro * 1.1) no.push('el seguro es más caro que el de hoy (' + money(O.seguro) + ')');
+  if (!$('#oa').checked) no.push('falta que diga por escrito que puedes abonar sin multa y que no es reestructuración');
+  var ok = !no.length, res = (ok ? (t <= 16 ? 'Firma: muy buena' : 'Se puede firmar') : 'No firmes todavía') + ' · ' + String(t).replace('.', ',') + ' % a ' + p + ' meses · cuota ' + money(Math.round(c));
+  $('#ores').innerHTML = '<div class="card" style="margin-top:.8rem"><div class="big">' + (ok ? (t <= 16 ? '✅ Firma: es muy buena' : '✅ Se puede firmar') : '⛔ No firmes todavía') + '</div><p>Cuota aproximada con seguro: <b>' + money(Math.round(c)) + '</b> al mes.</p>' + (ok ? '<p>Si tienes varias que pasan, firma la de la tasa más baja.</p>' : '<ul class="list-plain">' + no.map(function (x) { return '<li>' + esc(x.charAt(0).toUpperCase() + x.slice(1)) + '.</li>'; }).join('') + '</ul>') + '<button class="btn ghost block" id="oguar">Guardar esta oferta</button></div>';
+  $('#oguar').onclick = function () { STATE.ofertas = (STATE.ofertas || []).concat({ banco: $('#ob').value.trim() || 'Banco', res: res }); saveState(); render(); toast('Oferta guardada'); };
+}
+document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('#ook,[data-delo]'); if (!b) return; if (b.id === 'ook') revisarOferta(); else { STATE.ofertas.splice(+b.dataset.delo, 1); saveState(); render(); } });
+
 function vMetas() {
   var metas = PLAN.metas || [], h = todayStr();
   var html = '<div class="goals">' + metas.map(function (m) {
@@ -542,9 +594,11 @@ function vMetas() {
   html += '<section class="hero" id="metaDet"><div class="stat">' + (m.icono || '') + ' Meta</div><div class="big">' + esc(m.nombre) + '</div>' +
     (m.fecha ? '<span class="chip">📅 ' + fDateLong(m.fecha) + '</span>' : '') + (m.objetivo ? '<span class="chip">🎯 ' + money(m.objetivo) + '</span>' : '') + '</section>';
   if (m.id === 'planb') html += escCard();
-  var GM = { viaje: 'sf', boda: 'boda', luna: 'cancun', deudas: 'deudas', u: 'cesantias', vivienda: 'apto', papas: 'papas', planb: 'modo_b' };
+  var GM = { viaje: 'sf', boda: 'boda', luna: 'cancun', deudas: 'deudas', credito: 'refi_ofertas', u: 'cesantias', vivienda: 'apto', papas: 'papas', planb: 'modo_b' };
   if (m.resumen) html += '<div class="card"><p style="margin:0">' + esc(m.resumen) + '</p>' + (GM[m.id] && (PLAN.guias || {})[GM[m.id]] ? '<button class="ac-guia" data-guia="' + GM[m.id] + '">📘 Cómo funciona, paso a paso</button>' : '') + '</div>';
   if (m.proyeccion && m.proyeccion.length) html += '<div class="card"><h2><span class="tt"><span class="ic">📈</span>' + (m.id === 'deudas' ? 'Cómo baja' : 'Cómo crece') + '</span></h2>' + areaChart(m.proyeccion.map(function (p) { return { k: p.mes, v: p.saldo }; }), [], { label: m.nombre }) + '</div>';
+  if (m.id === 'viaje' && PLAN.viajeUrl) html += '<div class="card"><p style="margin:0 0 .6rem">Todo el viaje, un paso a la vez: qué comprar antes, rutas, costos, papeles y hotel.</p><a class="btn block" target="_blank" rel="noopener" style="text-align:center;text-decoration:none" href="' + esc(PLAN.viajeUrl) + '">Abrir la app San Francisco</a></div>';
+  if (m.oferta) html += ofertaHTML();
   (m.tablas || []).forEach(function (tb) { html += tablaHTML(tb); });
   (m.listas || []).forEach(function (l) { html += '<div class="card"><h2><span class="tt">' + esc(l.titulo) + '</span></h2><ul class="list-plain">' + l.items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul></div>'; });
   var ts = allTasks().filter(function (t) { return (t.metas || []).indexOf(m.id) >= 0; });

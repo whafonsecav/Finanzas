@@ -1,7 +1,7 @@
 /* Plan Finanzas v2 — PWA sin servidor. Datos cifrados (AES-256-GCM) que solo se descifran en tu dispositivo.
    El progreso (checks, gastos, saldos reales) vive en este dispositivo y se puede exportar. */
 'use strict';
-var APP_VERSION = '3.6.0';
+var APP_VERSION = '3.7.0';
 var KEY_LS = 'fin_key', STATE_LS = 'fin_state';
 function $(s) { return document.querySelector(s); }
 var view = $('#view');
@@ -98,11 +98,63 @@ function setEsc(e, silent) {
     PLAN.ingresos = (PLAN_A.ingresos || []).filter(function (i) { return i.fecha < d + '-01'; }).concat(E.ingresos || []);
     ['ruta', 'fechas', 'hitos', 'metas'].forEach(function (k) { if (E[k]) PLAN[k] = E[k]; });
   }
+  aplicarPospuestas();
   STATE.esc = e;
   if (MES_SEL && !PLAN.meses.some(function (x) { return x.id === MES_SEL; })) MES_SEL = PLAN.meses[0].id;
   if (META_SEL && !(PLAN.metas || []).some(function (x) { return x.id === META_SEL; })) META_SEL = PLAN.metas[0].id;
   if (!silent) saveState();
   escBtn();
+}
+/* ---------- Posponer: mueve una tarea a otra fecha, nunca después de su fecha límite ---------- */
+function aplicarPospuestas() {   // copia los meses (no toca el plan original) y pone cada tarea en su fecha nueva
+  var P = STATE.pospuestas || {}, porMes = {}, base = PLAN.meses;
+  PLAN.meses = base.map(function (m) { return (porMes[m.id] = Object.assign({}, m, { tareas: [] })); });
+  base.forEach(function (m) {
+    m.tareas.forEach(function (t0) {
+      var t = Object.assign({}, t0, { fechaOrig: t0.fecha }), f = P[t0.id], dest = porMes[m.id];
+      if (f && !t0.fijo && f > t0.fecha && f <= (t0.limite || t0.fecha)) { t.fecha = f; if (f.slice(0, 7) !== t0.fecha.slice(0, 7) && porMes[f.slice(0, 7)]) dest = porMes[f.slice(0, 7)]; }
+      dest.tareas.push(t);
+    });
+  });
+}
+function puedePosponer(t) { return !isDone(t.id) && !t.fijo && t.limite && t.limite > todayStr() && (t.limite > t.fecha || t.fecha !== t.fechaOrig); }
+function btnPosponer(t) {
+  if (isDone(t.id)) return '';
+  if (puedePosponer(t)) return '<button class="ac-pos" data-pos="' + esc(t.id) + '">📅 Posponer · máximo hasta el ' + fDate(t.limite) + '</button>';
+  return '<div class="ac-nopos">🔒 ' + (t.limite && t.limite < todayStr() ? 'Se pasó la fecha límite (' + fDate(t.limite) + '). Hazlo hoy.' : 'No se puede posponer. ' + esc(t.porque || '')) + '</div>';
+}
+function posponer(id) {
+  var t = allTasks().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+  var h = todayStr(), min = t.fechaOrig > h ? t.fechaOrig : h, max = t.limite, ops = [], ini = t.fecha > min ? t.fecha : min;
+  function op(txt, f) { if (f > ini && f <= max && !ops.some(function (o) { return o[1] === f; })) ops.push([txt, f]); }
+  op('1 día más', addDays(ini, 1)); op('2 días más', addDays(ini, 2)); op('1 semana más', addDays(ini, 7)); op('El último día', max);
+  openModal('<div class="guia"><div class="g-tag">📅 Posponer</div><h2>' + esc(t.titulo) + '</h2>' +
+    '<p class="g-que">En el plan está para el <b>' + fDateLong(t.fechaOrig) + '</b>.' + (t.fecha !== t.fechaOrig ? ' Tú la moviste al <b>' + fDateLong(t.fecha) + '</b>.' : '') + '</p>' +
+    '<div class="alert warn"><div class="ai">⏳</div><div><b>Máximo hasta el ' + fDateLong(max) + '</b>' + esc(t.porque || '') + '</div></div>' +
+    '<div class="pos-ops">' + ops.map(function (o) { return '<button class="btn ghost" data-posf="' + o[1] + '">' + o[0] + '<small>' + fDate(o[1]) + '</small></button>'; }).join('') + '</div>' +
+    '<label class="small" for="posF"><b>O elige la fecha:</b></label><input type="date" id="posF" class="i" min="' + min + '" max="' + max + '" value="' + ini + '">' +
+    '<button class="btn block" id="posOk" style="margin-top:.7rem">Guardar la fecha nueva</button>' +
+    (t.fecha !== t.fechaOrig ? '<button class="btn ghost block" id="posBack" style="margin-top:.5rem">Volver a la fecha del plan (' + fDate(t.fechaOrig) + ')</button>' : '') +
+    '<button class="btn ghost block" id="mclose" style="margin-top:.5rem">Cancelar</button></div>');
+  function guardar(f) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return toast('Elige una fecha');
+    if (f > max) return toast('Máximo hasta el ' + fDateLong(max));
+    if (f < min) return toast(f < h ? 'Esa fecha ya pasó' : 'Esa fecha es antes de la del plan');
+    if (!STATE.pospuestas) STATE.pospuestas = {};
+    if (f === t.fechaOrig) delete STATE.pospuestas[id]; else STATE.pospuestas[id] = f;
+    setEsc(escActual()); closeModal(); render(); updateBell(); toast(f === t.fechaOrig ? 'Volvió a la fecha del plan' : 'Listo: ahora es el ' + fDateLong(f));
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#modal [data-posf]'), function (b) { b.onclick = function () { guardar(b.dataset.posf); }; });
+  $('#posOk').onclick = function () { guardar($('#posF').value); };
+  var bk = $('#posBack'); if (bk) bk.onclick = function () { delete STATE.pospuestas[id]; setEsc(escActual()); closeModal(); render(); updateBell(); toast('Volvió a la fecha del plan'); };
+}
+document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-pos]'); if (b) posponer(b.dataset.pos); });
+function controlCard() {   // ¿cumpliste el mes? (se actualiza con los extractos)
+  var c = PLAN.control; if (!c) return ''; var d = c.real - c.plan, mal = d > 0;
+  return '<details class="card"><summary><b>' + (mal ? '🛑 En ' + c.nombre + ' NO cumpliste: te pasaste ' + money(d) : '✅ En ' + c.nombre + ' cumpliste: liberaste ' + money(-d)) + '</b></summary>' +
+    '<p class="small" style="margin-top:.5rem">Gastaste ' + money(c.real) + ' en el día a día. Lo máximo que cabe es ' + money(c.plan) + '. ' + esc(c.mensaje) + '</p>' +
+    (c.detalle || []).map(function (x) { return '<div class="row small" style="margin:.3rem 0"><span>' + esc(x[0]) + '</span><b class="num">' + money(x[1]) + '</b></div>'; }).join('') +
+    ((c.evitables || []).length ? '<div class="sec-t">Lo que más pesó</div>' + c.evitables.map(function (x) { return '<div class="row small" style="margin:.25rem 0"><span>' + esc(x[0]) + '</span><b class="num">' + money(x[1]) + '</b></div>'; }).join('') : '') + '</details>';
 }
 function escBtn() {
   var b = $('#escBtn'); if (!b || !PLAN) return; var e = escActual(), x = (PLAN.escenarios || {})[e] || {};
@@ -206,11 +258,11 @@ function cierrePendiente() {
   var ultimo = prev[prev.length - 1];
   if (!ultimo || STATE.cierres[ultimo]) return null;
   var dia = Number(h.slice(8)); if (dia < 8) return null;   // antes de eso lo recuerda la tarea de extractos
-  return { mes: ultimo, dias: dia, nivel: dia > 10 ? 'bad' : 'warn' };
+  return { mes: ultimo, dias: dia, nivel: dia > 17 ? 'bad' : 'warn' };
 }
 function gastosMes(mes) { return STATE.gastos.filter(function (g) { return g.fecha.slice(0, 7) === mes; }); }
 function gastoPorSobre(mes) { var r = {}; gastosMes(mes).forEach(function (g) { r[g.cat] = (r[g.cat] || 0) + g.monto; }); return r; }
-function pendingCount() { var c = cierrePendiente(); return overdue().length + dueRange(todayStr(), todayStr()).length + (c && c.dias > 5 ? 1 : 0); }
+function pendingCount() { var c = cierrePendiente(); return overdue().length + dueRange(todayStr(), todayStr()).length + (c && c.dias > 10 ? 1 : 0); }
 function updateBell() {
   if (!PLAN) return; var n = pendingCount(), el = $('#bellCount'); el.hidden = !n; el.textContent = n; $('#bell').classList.toggle('ring', n > 0);
   if ('setAppBadge' in navigator) { try { (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(function () { }); } catch (e) { } }
@@ -324,7 +376,7 @@ function bindCommon() {
   });
   var gn = $('#gn'); if (gn) gn.oninput = function () { aplicarFrase(gn.value); };
   Array.prototype.forEach.call(view.querySelectorAll('.nx[data-dia]'), function (b) { b.onclick = function () { var f = b.dataset.dia; MES_SEL = f.slice(0, 7); go('mes'); setTimeout(function () { var el = document.getElementById('d-' + f); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); } }, 120); }; });
-  var imp = $('#imp'); if (imp) imp.onchange = function () { var f = imp.files[0]; if (!f) return; f.text().then(function (t) { var j = JSON.parse(t); if (j.state) { STATE = Object.assign(loadState(), j.state); saveState(); toast('Progreso importado'); render(); } }).catch(function () { toast('Archivo inválido'); }); };
+  var imp = $('#imp'); if (imp) imp.onchange = function () { var f = imp.files[0]; if (!f) return; f.text().then(function (t) { var j = JSON.parse(t); if (j.state) { STATE = Object.assign(loadState(), j.state); setEsc(STATE.esc || 'A'); toast('Progreso importado'); render(); } }).catch(function () { toast('Archivo inválido'); }); };
 }
 
 function bindDias(root) {
@@ -344,10 +396,11 @@ function cardHTML(t, opts) {
     '<div class="ac-top"><span class="ac-verb">' + v[0] + ' ' + v[1] + (t.critica && !done ? (t.tipo === 'pago' ? ' · CON FECHA LÍMITE' : ' · IMPORTANTE') : '') + '</span>' + (opts.fecha === false && !late ? '' : '<span class="ac-when">' + (late ? '⚠️ ' : '') + cuando(t.fecha) + '</span>') + '</div>' +
     '<div class="ac-t">' + esc(t.titulo) + '</div>' +
     (t.monto ? '<div class="ac-amt num">' + money(t.monto) + '</div>' : '') + ruta +
+    (t.fechaOrig && t.fecha !== t.fechaOrig ? '<div class="ac-mov">📅 La pospusiste: en el plan era el ' + fDate(t.fechaOrig) + '</div>' : '') +
     (late ? '<div class="ac-nag">' + esc(nagText(t, daysBetween(t.fecha, h))) + '</div>' : '') +
     (t.detalle ? '<details class="ac-how"><summary>Detalle</summary><p>' + esc(t.detalle) + '</p></details>' : '') +
     (t.guia ? '<button class="ac-guia" data-guia="' + t.guia + '">📘 Cómo se hace, paso a paso</button>' : '') +
-    '<button class="ac-btn" data-done="' + esc(t.id) + '">' + (done ? '✓ Hecho · deshacer' : 'Ya lo hice ✔') + '</button></article>';
+    '<button class="ac-btn" data-done="' + esc(t.id) + '">' + (done ? '✓ Hecho · deshacer' : 'Ya lo hice ✔') + '</button>' + btnPosponer(t) + '</article>';
 }
 function filaHTML(t) {
   var v = VERBO[t.tipo] || ['📌'];
@@ -378,6 +431,7 @@ function vHoy() {
   if (cp) html += '<div class="alert ' + cp.nivel + '"><div class="ai">📂</div><div><b>' + (cp.nivel === 'bad' ? 'REGAÑO: no has cerrado ' : 'Cierra ') + monthName(cp.mes) + '</b>Sube los extractos a Drive y anota tus saldos reales.<div class="act"><button class="btn small" data-act="cierre" data-m="' + cp.mes + '">Hacer el cierre</button></div></div></div>';
   var mm = mesActual(), g = gastoPorSobre(mm.id);
   (mm.sobres || []).forEach(function (s) { var u = g[s.id] || 0; if (u > s.monto) html += '<div class="alert bad"><div class="ai">🛑</div><div><b>Te pasaste en ' + esc(s.nombre.split(' (')[0]) + '</b>Llevas ' + money(u) + ' de ' + money(s.monto) + '. No gastes más en esto este mes.</div></div>'; });
+  html += controlCard();
   html += '<div class="card"><h2><span class="tt"><span class="ic">🗓️</span>Lo que viene (7 días)</span></h2>' +
     (prox.length ? prox.map(filaHTML).join('') : '<p class="muted small">Nada en los próximos 7 días.</p>') +
     '<button class="btn block ghost" style="margin-top:.6rem" data-go="mes">Ver todo el mes en orden</button></div>';
@@ -397,7 +451,7 @@ function vMes() {
     '<div class="seg2"><button data-mf="pend" class="' + (MES_FILTRO === 'pend' ? 'on' : '') + '">Pendientes</button><button data-mf="todo" class="' + (MES_FILTRO === 'todo' ? 'on' : '') + '">Todo el mes</button></div>';
   if (m.foco) html += '<div class="alert info"><div class="ai">🎯</div><div><b>Lo importante de este mes</b>' + esc(m.foco) + '</div></div>';
   var tope = (m.sobres || []).reduce(function (s, x) { return s + x.monto; }, 0), T = PLAN.tope || {};
-  if (tope) html += '<div class="alert warn"><div class="ai">💸</div><div><b>Tope del día a día este mes: ' + money(tope) + '</b>Es todo lo variable: Nequi, efectivo, comidas, transporte, compras. Máximo absoluto ' + money(T.maximo || 1200000) + '; con más, el plan se rompe. En octubre gastaste ' + moneyK(T.real_oct || 0) + '.</div></div>';
+  if (tope) html += '<div class="alert warn"><div class="ai">💸</div><div><b>Tope del día a día este mes: ' + money(tope) + '</b>Es todo lo variable: Nequi, efectivo, comidas, transporte, compras. Máximo absoluto ' + money(T.maximo || 1200000) + '; con más, el plan se rompe. En diciembre gastaste ' + moneyK(T.real_oct || 0) + '.</div></div>';
   var dias = {}, orden = [];
   lista.forEach(function (t) { if (!dias[t.fecha]) { dias[t.fecha] = []; orden.push(t.fecha); } dias[t.fecha].push(t); });
   (m.ingresos || []).forEach(function (i) { if (!dias[i.fecha] && MES_FILTRO === 'todo') { dias[i.fecha] = []; orden.push(i.fecha); } });

@@ -353,3 +353,10 @@ body::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height
 .btn.dict.rec { background: var(--bad); animation: pulso 1.2s ease-in-out infinite; }
 @keyframes pulso { 50% { transform: scale(.98); opacity: .85; } }
 .g-ent { min-height: 1.2em; margin-top: .35rem; }
+
+/* Posponer */
+.ac-pos{display:block;width:100%;margin-top:.5rem;padding:.7rem;border:1.5px dashed var(--line);border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:.9rem;font-weight:700;cursor:pointer;min-height:44px}
+.ac-nopos{margin-top:.5rem;font-size:.82rem;opacity:.75}
+.ac-mov{margin-top:.35rem;font-size:.85rem;font-weight:700;color:var(--brand2)}
+.pos-ops{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.7rem 0}
+.pos-ops .btn small{display:block;font-weight:400;opacity:.8}

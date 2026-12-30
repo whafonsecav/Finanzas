@@ -64,9 +64,11 @@ function boot() {
   fetch('data/plan.enc.json?t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (enc) { return decryptPlan(enc, KEY); })
-    .then(function (plan) { RAW = plan; montar(false); start(); })
+    .then(function (plan) { RAW = plan; var sf = String(plan.viajeUrl || '').match(/k=([A-Za-z0-9_-]{40,})/); if (sf) lsSet('sf_key', sf[1]); montar(false); start(); })   // deja lista la llave de San Francisco en este navegador
     .catch(function (e) { console.warn(e); renderLock('La clave guardada en este dispositivo no abre los datos (o no hay internet). Vuelve a escanear el QR.'); });
 }
+
+window.addEventListener('hashchange', function () { if (/k=[A-Za-z0-9_-]{40,}/.test(location.hash)) boot(); });   // el enlace también sirve si la página ya estaba abierta
 
 /* Vista discreta: algunos textos personales solo se ven con el código. Lo que se oculta viene dentro de los datos cifrados. */
 var RAW = null, REAL = false, REAL_T = 0;
@@ -418,13 +420,23 @@ var ORDEN_G = { q1: 0, q2: 1, otros: 2, cierre: 3 };
 function byFecha(a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : (ORDEN_G[a.grupo] || 2) - (ORDEN_G[b.grupo] || 2); }
 function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function cuando(f, rel) { var d = daysBetween(todayStr(), f); return d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : d === -1 ? 'Ayer' : d < 0 ? 'Hace ' + (-d) + ' días' : rel ? 'En ' + d + ' días' : cap(fDate(f)); }
+/* Ningún valor sumado sin su detalle: cada parte en su línea y el total al final */
+function partesHTML(P, total) {
+  if (!P || !P.length) return '';
+  var f = function (n, v, c) { return '<div class="pt' + (c || '') + '"><span>' + esc(n) + '</span><b class="num">' + (v < 0 ? '−' : '') + money(Math.abs(v)) + '</b></div>'; };
+  return '<div class="pts">' + P.map(function (x) { return x[2] ? '<details class="lp"><summary><span>' + esc(x[0]) + '</span><b class="num">' + (x[1] < 0 ? '−' : '') + money(Math.abs(x[1])) + '</b></summary>' + partesHTML(x[2]) + '</details>' : f(x[0], x[1]); }).join('') + (total == null ? '' : f('Total', total, ' tot')) + '</div>';
+}
+function lineaPartes(nombre, valor, P, estilo) {   // una línea que se abre y muestra de qué está hecha
+  var fila = '<span>' + nombre + '</span><b class="num"' + (estilo || '') + '>' + valor + '</b>';
+  return P && P.length ? '<details class="lp"><summary>' + fila + '</summary>' + partesHTML(P) + '</details>' : '<div class="row small lp0">' + fila + '</div>';
+}
 function cardHTML(t, opts) {
   opts = opts || {}; var h = todayStr(), done = isDone(t.id), late = !done && t.fecha < h, v = VERBO[t.tipo] || ['📌', 'HACER', 'v-tramite'];
   var ruta = (t.desde || t.hacia) ? '<div class="ac-ruta">' + (t.desde ? 'Desde <b>' + esc(t.desde) + '</b>' : '') + (t.hacia ? (t.desde ? ' → a ' : 'A ') + '<b>' + esc(t.hacia) + '</b>' : '') + '</div>' : '';
   return '<article class="ac ' + v[2] + (done ? ' done' : '') + (late ? ' late' : '') + '">' +
     '<div class="ac-top"><span class="ac-verb">' + v[0] + ' ' + v[1] + (t.critica && !done ? (t.tipo === 'pago' ? ' · CON FECHA LÍMITE' : ' · IMPORTANTE') : '') + '</span>' + (opts.fecha === false && !late ? '' : '<span class="ac-when">' + (late ? '⚠️ ' : '') + cuando(t.fecha) + '</span>') + '</div>' +
     '<div class="ac-t">' + esc(t.titulo) + '</div>' +
-    (t.monto ? '<div class="ac-amt num">' + money(t.monto) + '</div>' : '') + ruta +
+    (t.monto ? '<div class="ac-amt num">' + money(t.monto) + '</div>' : '') + partesHTML(t.partes, t.monto) + ruta +
     (t.fechaOrig && t.fecha !== t.fechaOrig ? '<div class="ac-mov">📅 La pospusiste: en el plan era el ' + fDate(t.fechaOrig) + '</div>' : '') +
     (late ? '<div class="ac-nag">' + esc(nagText(t, daysBetween(t.fecha, h))) + '</div>' : '') +
     (t.detalle ? '<details class="ac-how"><summary>Detalle</summary><p>' + esc(t.detalle) + '</p></details>' : '') +
@@ -494,10 +506,10 @@ function vMes() {
       dias[f].map(function (t) { return cardHTML(t, { fecha: false }); }).join('') + '</section>';
   });
   if (m.flujo && m.flujo.length) html += '<details class="card"><summary><b>💵 La plata del mes (cuenta BBVA)</b></summary>' + m.flujo.map(function (f) { var neg = f.v < 0;
-    return '<div class="row small" style="margin:.4rem 0' + (f.t ? ';font-weight:800' : '') + '"><span>' + esc(f.m) + '</span><b class="num" style="color:' + (f.t ? 'var(--brand2)' : neg ? 'var(--bad)' : 'var(--ok)') + '">' + (neg ? '−' : '') + money(Math.abs(f.v)) + '</b></div>'; }).join('') + '</details>';
+    return lineaPartes(f.t ? '<b>' + esc(f.m) + '</b>' : esc(f.m), (neg ? '−' : '') + money(Math.abs(f.v)), f.partes, ' style="color:' + (f.t ? 'var(--brand2)' : neg ? 'var(--bad)' : 'var(--ok)') + '"'); }).join('') + '<p class="small muted">Toca una línea con ＋ para ver cada pago que la forma.</p></details>';
   var g = gastoPorSobre(m.id);
   if (m.sobres && m.sobres.length) html += '<details class="card"><summary><b>✉️ Sobres del día a día (máximo del mes)</b></summary>' + m.sobres.map(function (s) { var u = g[s.id] || 0, p = s.monto ? u / s.monto * 100 : 0;
-    return '<div style="margin:.55rem 0"><div class="row small"><span>' + esc(s.nombre) + '</span><span class="num"><b>' + money(u) + '</b> / ' + money(s.monto) + '</span></div>' + bar(p, u > s.monto ? 'bad' : p > 80 ? 'warn' : 'ok') + '</div>'; }).join('') + '</details>';
+    return '<div style="margin:.55rem 0"><div class="row small"><span>' + esc(s.nombre) + '</span><span class="num"><b>' + money(u) + '</b> / ' + money(s.monto) + '</span></div>' + bar(p, u > s.monto ? 'bad' : p > 80 ? 'warn' : 'ok') + '</div>'; }).join('') + '<div class="row"><b>Total de los sobres</b><b class="num">' + money(tope) + '</b></div></details>';
   if (m.saldosFin) html += '<details class="card"><summary><b>🎯 Así terminas el mes</b></summary>' + (PLAN.deudas || []).map(function (d) { return '<div class="row small" style="margin:.3rem 0"><span>' + esc(d.nombre) + '</span><b class="num">' + money(m.saldosFin[d.id] || 0) + '</b></div>'; }).join('') +
     '<div class="row" style="margin-top:.4rem"><b>Deuda total</b><b class="num">' + money(sum(m.saldosFin)) + '</b></div><div class="sec-t">Ahorros al final del mes</div>' +
     Object.keys(m.ahorrosFin || {}).filter(function (k) { return m.ahorrosFin[k] > 0; }).map(function (k) { return '<div class="row small" style="margin:.25rem 0"><span>' + esc((PLAN.bolsillos || {})[k] || k) + '</span><b class="num">' + money(m.ahorrosFin[k]) + '</b></div>'; }).join('') + '</details>';
@@ -518,10 +530,11 @@ function donutMes(mm) {
   var L = ((mm.resumen || {}).lineas || []).filter(function (l) { return !/^Ingresos/.test(l[0]) && l[1] > 0; });
   if (!L.length) return '';
   var ing = (((mm.resumen || {}).lineas || [])[0] || [0, 0])[1];
-  var items = L.map(function (l, i) { return { k: l[0], v: l[1], c: COLORS[i % COLORS.length] }; });
+  var items = L.map(function (l, i) { return { k: l[0], v: l[1], p: l[2], c: COLORS[i % COLORS.length] }; });
   return '<div class="card"><h2><span class="tt"><span class="ic">🍩</span>¿A dónde va la plata de ' + monthName(mm.id).split(' ')[0].toLowerCase() + '?</span></h2><div class="donut-wrap"><div class="donut-c">' + donutSVG(items) +
     '<div class="ctr"><div><b>' + moneyK(ing) + '</b><span>entran</span></div></div></div><ul class="dl">' +
-    items.map(function (it) { return '<li><i style="background:' + it.c + '"></i><span>' + esc(it.k) + '</span><b>' + moneyK(it.v) + '</b></li>'; }).join('') + '</ul></div></div>';
+    items.map(function (it) { return '<li><i style="background:' + it.c + '"></i><span>' + esc(it.k) + '</span><b>' + moneyK(it.v) + '</b></li>'; }).join('') + '</ul></div>' +
+    '<details class="card" style="margin:.8rem 0 0"><summary><b>🧾 Ver cada valor por separado</b></summary>' + items.map(function (it) { return '<div class="sec-t">' + esc(it.k) + '</div>' + partesHTML(it.p && it.p.length ? it.p : [[it.k, it.v]], it.p && it.p.length > 1 ? it.v : null); }).join('') + '</details></div>';
 }
 
 /* ---------- Deudas ---------- */
@@ -638,8 +651,8 @@ function diaHTML(f, guia) {
   var h = '<div class="guia"><div class="g-tag">📅 Paso de tu ruta</div><h2>' + esc(titulo) + '</h2>';
   if (ins.length) h += '<div class="g-sec"><div class="g-h">💰 Ese día te entra</div><ul class="g-ojo">' + ins.map(function (i) { return '<li>' + esc(i.concepto) + ': <b>' + money(i.monto) + '</b></li>'; }).join('') + '</ul><p><b>Total: ' + money(entra) + '</b></p></div>';
   h += '<div class="g-sec"><div class="g-h">✅ Haces esto, en este orden</div>' + (ts.length ? '<ol class="g-pasos">' + ts.map(function (t) {
-      return '<li><b>' + esc(t.titulo) + '</b>' + (t.monto ? ' — <b>' + money(t.monto) + '</b>' : '') + ((t.desde || t.hacia) ? '<br><span class="small muted">' + (t.desde ? 'Desde ' + esc(t.desde) : '') + (t.hacia ? ' → a ' + esc(t.hacia) : '') + '</span>' : '') +
-        '<br><button class="ac-guia" ' + (t.guia && (PLAN.guias || {})[t.guia] ? 'data-g2="' + t.guia + '"' : 'data-gt="' + esc(t.id) + '"') + ' style="margin-top:.35rem">📘 Cómo se hace</button>' + (isDone(t.id) ? ' <span class="pill ok">✓ hecho</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p>Ese día no tienes pagos: es un hito del plan.</p>') +
+      return '<li><b>' + esc(t.titulo) + '</b>' + (t.monto ? ' — <b>' + money(t.monto) + '</b>' : '') + ((t.desde || t.hacia) ? '<br><span class="small muted">' + (t.desde ? 'Desde ' + esc(t.desde) : '') + (t.hacia ? ' → a ' + esc(t.hacia) : '') + '</span>' : '') + partesHTML(t.partes) +
+        (t.partes ? '' : '<br>') + '<button class="ac-guia" ' + (t.guia && (PLAN.guias || {})[t.guia] ? 'data-g2="' + t.guia + '"' : 'data-gt="' + esc(t.id) + '"') + ' style="margin-top:.35rem">📘 Cómo se hace</button>' + (isDone(t.id) ? ' <span class="pill ok">✓ hecho</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p>Ese día no tienes pagos: es un hito del plan.</p>') +
     (sale ? '<p><b>Total que sale (pagas o mueves): ' + money(sale) + '</b></p>' : '') + '</div>';
   var DEU = [['Visa Clásica', 'vc', 'la Visa Clásica'], ['Visa Infinite', 'vi', 'la Visa Infinite'], ['', 'occ', 'el crédito']]; function esDe(t, d) { return d[1] === 'occ' ? (t.guia === 'cuota_occ' || t.guia === 'ataque') : t.titulo.indexOf(d[0]) >= 0; }
   DEU.forEach(function (d) {
@@ -670,6 +683,7 @@ function guiaTareaHTML(t) {
   return '<div class="guia"><div class="g-tag">📘 Cómo se hace</div><h2>' + esc(t.titulo) + '</h2><p class="g-que">' + cap(fDateLong(t.fecha)) + (t.monto ? ' · <b>' + money(t.monto) + '</b>' : '') + '</p>' +
     '<div class="g-sec"><div class="g-h">🪜 Paso a paso</div><ol class="g-pasos">' + P.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>' +
     ((t.desde || t.hacia) ? '<div class="g-sec"><div class="g-h">🔁 ¿De dónde sale y a dónde llega?</div><p>' + (t.desde ? 'Sale de <b>' + esc(t.desde) + '</b>' : '') + (t.hacia ? (t.desde ? ' y llega a ' : 'Llega a ') + '<b>' + esc(t.hacia) + '</b>' : '') + '.</p></div>' : '') +
+    (t.partes ? '<div class="g-sec"><div class="g-h">🧾 Qué incluye</div>' + partesHTML(t.partes, t.monto) + '</div>' : '') +
     (t.detalle ? '<div class="g-sec"><div class="g-h">📌 Detalle</div><p>' + esc(t.detalle) + '</p></div>' : '') +
     '<button class="btn ghost block" id="gback" style="margin-top:.9rem">← Volver al día</button><button class="btn block" id="mclose" style="margin-top:.5rem">Entendido</button></div>';
 }
@@ -739,7 +753,8 @@ function mesCuerpo(m) {
     return '<button class="mdia' + (f === hoy ? ' hoy' : '') + (f < hoy && pend ? ' late' : '') + (d.t.length && !pend ? ' ok' : '') + '" data-rdia="' + f + '">' +
       '<span class="mdia-f"><b>' + cap(fDate(f)) + '</b>' + (f === hoy ? ' · HOY' : '') + (d.t.length && !pend ? ' ✓' : '') + '</span>' +
       '<span class="mdia-m">' + (entra ? '<span class="in">entra ' + money(entra) + '</span>' : '') + (sale ? '<span class="out">sale ' + money(sale) + '</span>' : '') + '</span>' +
-      '<span class="mdia-t">' + (d.t.length ? d.t.length + ' tarea' + (d.t.length === 1 ? '' : 's') + ': ' + esc(d.t.slice(0, 2).map(function (t) { return t.titulo; }).join(' · ')) + (d.t.length > 2 ? ' …' : '') : 'Solo te entra plata') + '</span></button>';
+      '<span class="mdia-t">' + d.i.map(function (i) { return '<span class="mt"><span>💰 ' + esc(i.concepto) + '</span><b class="num in">+' + money(i.monto) + '</b></span>'; }).join('') +
+        d.t.map(function (t) { return '<span class="mt"><span>' + (isDone(t.id) ? '✓ ' : '· ') + esc(t.titulo) + '</span>' + (t.monto ? '<b class="num">' + money(t.monto) + '</b>' : '') + '</span>'; }).join('') + '</span></button>';
   }).join('');
 }
 
@@ -922,6 +937,7 @@ function vMas() {
     '<div class="card"><h2><span class="tt"><span class="ic">✅</span>Las razones</span></h2><ul class="list-plain">' + o.puntos.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></div>';
   if (PLAN.riesgos && PLAN.riesgos.length) html += '<div class="card"><h2><span class="tt"><span class="ic">⚠️</span>Riesgos y decisiones discutibles</span></h2><p class="small muted">Mi opinión franca, con el costo de cada cosa.</p>' +
     PLAN.riesgos.map(function (x) { return '<details' + (x.nivel === 'bad' ? ' open' : '') + '><summary>' + (x.nivel === 'bad' ? '🔴' : '🟠') + ' ' + esc(x.titulo) + '</summary><p class="small">' + esc(x.detalle) + '</p><p class="small"><b>Qué hacer:</b> ' + esc(x.accion) + '</p></details>'; }).join('') + '</div>';
+  if (PLAN.viajeUrl) html += '<div class="card"><h2><span class="tt"><span class="ic">🌉</span>San Francisco</span></h2><p class="small">Toca “Abrir San Francisco”. Si te pide la llave, vuelve aquí, toca “Copiar la llave” y pégala allá. Solo se hace una vez.</p><a class="btn block" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="' + esc(PLAN.viajeUrl) + '">Abrir San Francisco</a><button class="btn ghost block" style="margin-top:.5rem" data-act="llaveSF">Copiar la llave de San Francisco</button></div>';
   html += '<div class="card"><h2><span class="tt"><span class="ic">📲</span>Vincular celular</span></h2><p class="small">Muestra un QR para abrir la app en el celular. <b>No lo compartas</b>: es la llave de tus datos.</p><div class="chip-row"><button class="btn small" data-act="qr">Mostrar QR</button><button class="btn small ghost" data-act="install">Instalar en este equipo</button></div></div>';
   html += '<div class="card"><h2><span class="tt"><span class="ic">🩺</span>Diagnóstico de tus finanzas</span></h2>' + (a.resumen ? '<p>' + esc(a.resumen) + '</p>' : '') +
     (a.hallazgos || []).map(function (x) { return '<details><summary>' + (x.nivel === 'bad' ? '🔴' : x.nivel === 'warn' ? '🟠' : '🟢') + ' ' + esc(x.titulo) + '</summary><p class="small">' + esc(x.detalle) + '</p>' + (x.accion ? '<p class="small"><b>Qué hacer:</b> ' + esc(x.accion) + '</p>' : '') + '</details>'; }).join('') + '</div>';
@@ -969,6 +985,7 @@ var ACT = {
   ics: function () { downloadICS(); },
   icsOk: function () { STATE.icsHash = horario(); saveState(); toast('Listo: alarmas al día ✔'); render(); },
   install: function () { if (DEFERRED_INSTALL) { DEFERRED_INSTALL.prompt(); } else showInstallHelp(); },
+  llaveSF: function () { var u = PLAN.viajeUrl; navigator.clipboard.writeText(u).then(function () { toast('Llave copiada. Ahora abre San Francisco y toca “Pegar y abrir”.'); }, function () { openModal('<h2>Copia este enlace</h2><p class="small">Mantén el dedo encima y elige Copiar.</p><div class="g-copia" style="overflow-wrap:anywhere">' + esc(u) + '</div><button class="btn block" id="mclose">Listo</button>'); }); },
   qr: function () {
     if (!window.QR) return toast('No se pudo generar el QR');
     var url = location.origin + location.pathname + '#k=' + KEY;

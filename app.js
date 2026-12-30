@@ -80,7 +80,7 @@ function discreto(p) {
     if (!re.test(s)) return s;
     return s.split(/(?<=[.!?:;»])\s+/).filter(function (z) { return !re.test(z); }).join(' ') || 'Nota personal';
   }
-  function w(o) { if (typeof o === 'string') return tx(o); if (Array.isArray(o)) return o.filter(function (x) { return !(x && x.priv); }).map(w); if (o && typeof o === 'object') { var n = {}, pv = typeof o.titulo === 'string' && re.test(o.titulo) && o.fecha && !/San Francisco/.test(o.titulo); if (pv) o = Object.assign({}, o, { detalle: '', porque: '', guia: undefined }); for (var k in o) if (!(o[k] && o[k].priv)) n[k] = k === 'disc' || k === 'id' ? o[k] : w(o[k]); return n; } return o; }
+  function w(o) { if (typeof o === 'string') return tx(o); if (Array.isArray(o)) return o.filter(function (x) { return !(x && x.priv); }).map(w); if (o && typeof o === 'object') { var n = {}, pv = typeof o.titulo === 'string' && re.test(o.titulo) && o.fecha && !/San Francisco/.test(o.titulo); if (pv) o = Object.assign({}, o, { detalle: '', porque: '', guia: undefined, que: '', pasos: undefined, ojo: undefined, listo: '', donde: '', tiempo: '', partes: undefined, cod: 1 }); for (var k in o) if (!(o[k] && o[k].priv)) n[k] = k === 'disc' || k === 'id' ? o[k] : w(o[k]); return n; } return o; }
   return w(p);
 }
 function montar(real) {
@@ -88,10 +88,11 @@ function montar(real) {
   ESC_KEYS.forEach(function (k) { PLAN_A[k] = PLAN[k]; }); setEsc(STATE.esc || 'A', true);
 }
 function ocultar() { if (REAL) { closeModal(); montar(false); render(); } }
-function pedirCodigo() {
+function pedirCodigo(tarea) {
+  if (typeof tarea !== 'string') tarea = null;
   if (REAL) return ocultar();
   openModal('<h2>Código</h2><input id="cod" class="inp" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Código" style="width:100%;font-size:1.6rem;text-align:center;padding:.6rem"><button class="btn block" id="codok" style="margin-top:.8rem">Entrar</button><button class="btn ghost block" id="mclose" style="margin-top:.5rem">Cerrar</button>');
-  function go2() { crypto.subtle.digest('SHA-256', new TextEncoder().encode('sf:' + $('#cod').value)).then(function (b) { var h = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); if (h === RAW.disc.pin) { REAL_T = Date.now(); closeModal(); montar(true); render(); } else { $('#cod').value = ''; toast('Código incorrecto'); } }); }
+  function go2() { crypto.subtle.digest('SHA-256', new TextEncoder().encode('sf:' + $('#cod').value)).then(function (b) { var h = Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); if (h === RAW.disc.pin) { REAL_T = Date.now(); closeModal(); montar(true); render(); if (tarea) abrirTarea(tarea); } else { $('#cod').value = ''; toast('Código incorrecto'); } }); }
   $('#codok').onclick = go2; $('#cod').onkeydown = function (e) { if (e.key === 'Enter') go2(); }; $('#cod').focus();
 }
 document.addEventListener('visibilitychange', function () { if (document.hidden) ocultar(); });
@@ -432,20 +433,63 @@ function lineaPartes(nombre, valor, P, estilo) {   // una línea que se abre y m
 }
 function cardHTML(t, opts) {
   opts = opts || {}; var h = todayStr(), done = isDone(t.id), late = !done && t.fecha < h, v = VERBO[t.tipo] || ['📌', 'HACER', 'v-tramite'];
-  var ruta = (t.desde || t.hacia) ? '<div class="ac-ruta">' + (t.desde ? 'Desde <b>' + esc(t.desde) + '</b>' : '') + (t.hacia ? (t.desde ? ' → a ' : 'A ') + '<b>' + esc(t.hacia) + '</b>' : '') + '</div>' : '';
-  return '<article class="ac ' + v[2] + (done ? ' done' : '') + (late ? ' late' : '') + '">' +
+  return '<article class="ac ' + v[2] + (done ? ' done' : '') + (late ? ' late' : '') + '" data-tarea="' + esc(t.id) + '">' +
     '<div class="ac-top"><span class="ac-verb">' + v[0] + ' ' + v[1] + (t.critica && !done ? (t.tipo === 'pago' ? ' · CON FECHA LÍMITE' : ' · IMPORTANTE') : '') + '</span>' + (opts.fecha === false && !late ? '' : '<span class="ac-when">' + (late ? '⚠️ ' : '') + cuando(t.fecha) + '</span>') + '</div>' +
     '<div class="ac-t">' + esc(t.titulo) + '</div>' +
-    (t.monto ? '<div class="ac-amt num">' + money(t.monto) + '</div>' : '') + partesHTML(t.partes, t.monto) + ruta +
+    (t.monto ? '<div class="ac-amt num">' + money(t.monto) + '</div>' : '') + (t.que ? '<p class="ac-que">' + esc(t.que) + '</p>' : '') +
     (t.fechaOrig && t.fecha !== t.fechaOrig ? '<div class="ac-mov">📅 La pospusiste: en el plan era el ' + fDate(t.fechaOrig) + '</div>' : '') +
     (late ? '<div class="ac-nag">' + esc(nagText(t, daysBetween(t.fecha, h))) + '</div>' : '') +
-    (t.detalle ? '<details class="ac-how"><summary>Detalle</summary><p>' + esc(t.detalle) + '</p></details>' : '') +
-    (t.guia ? '<button class="ac-guia" data-guia="' + t.guia + '">📘 Cómo se hace, paso a paso</button>' : '') +
+    '<button class="ac-guia" data-tarea="' + esc(t.id) + '">' + (t.cod ? '🔒 Ver con tu código' : '👉 Ver cómo se hace, paso a paso') + '</button>' +
     '<button class="ac-btn" data-done="' + esc(t.id) + '">' + (done ? '✓ Hecho · deshacer' : 'Ya lo hice ✔') + '</button>' + btnPosponer(t) + '</article>';
 }
+/* Ventana de una tarea: qué es, cuánto, de dónde a dónde, pasos numerados, cuidado y cómo saber que quedó bien */
+function pasoHTML(x) { var p = String(x).split('|'); return '<li>' + (p.length > 1 ? '<b>' + linkify(p[0]) + '</b><span>' + linkify(p.slice(1).join('|')) + '</span>' : '<span>' + linkify(p[0]) + '</span>') + '</li>'; }
+function puntos(txt) {   // un texto largo se parte en viñetas, una idea por línea
+  var L = String(txt || '').replace(/\s+(\d{1,2})[.)]\s+(?=[A-ZÁÉÍÓÚ¿«])/g, '\n').split(/\n|(?<=[a-záéíóúñ0-9)»%?!][.?!:;])\s+(?=[A-ZÁÉÍÓÚÑ¿¡«$])/);
+  return L.map(function (x) { return x.trim().replace(/^\d{1,2}[.)]\s+/, ''); }).filter(function (x) { return x.length > 1; });
+}
+function tareaHTML(t, volver) {
+  var h = todayStr(), done = isDone(t.id), v = VERBO[t.tipo] || ['📌', 'HACER', 'v-tramite'], s = '';
+  function sec(ic, tit, html, cls) { return '<section class="tk-s ' + (cls || '') + '"><h3><i>' + ic + '</i>' + tit + '</h3>' + html + '</section>'; }
+  s += '<div class="tk ' + v[2] + '"><div class="tk-top"><span class="tk-v">' + v[0] + ' ' + v[1] + '</span><button class="tk-x" data-tkx aria-label="Cerrar">✕</button></div>' +
+    '<h2>' + esc(t.titulo) + '</h2><div class="tk-chips"><span>📅 ' + cap(fDateLong(t.fecha)) + '</span>' + (t.limite && t.limite > t.fecha ? '<span>⏳ Máximo ' + fDate(t.limite) + '</span>' : '') +
+    (t.donde ? '<span>📍 ' + esc(t.donde) + '</span>' : '') + (t.tiempo ? '<span>⏱️ ' + esc(t.tiempo) + '</span>' : '') + '</div>';
+  if (t.cod) return s + '<div class="tk-cod"><div>🔒</div><b>El detalle de esta tarea está protegido</b><p>Escribe tu código y aquí mismo verás los pasos.</p><button class="btn block" data-tkcod="' + esc(t.id) + '">Escribir mi código</button></div><button class="btn ghost block" data-tkx>Cerrar</button></div>';
+  if (t.monto) s += '<div class="tk-m num">' + money(t.monto) + '</div>';
+  if (t.desde || t.hacia) s += '<div class="tk-flow">' + (t.desde ? '<div><small>SALE DE</small><b>' + esc(t.desde) + '</b></div>' : '') + (t.desde && t.hacia ? '<em>➜</em>' : '') + (t.hacia ? '<div><small>LLEGA A</small><b>' + esc(t.hacia) + '</b></div>' : '') + '</div>';
+  if (t.que) s += sec('💡', 'Qué es', '<p>' + esc(t.que) + '</p>');
+  if (t.partes) s += sec('🧾', 'Qué incluye', partesHTML(t.partes, t.monto));
+  if (t.pasos) s += sec('🪜', 'Hazlo así, en orden', '<ol class="tk-p">' + t.pasos.map(pasoHTML).join('') + '</ol>');
+  var d = puntos(t.detalle); if (d.length) s += sec('📌', 'Ten a la mano', '<ul class="tk-l">' + d.map(function (x) { return '<li>' + linkify(x) + '</li>'; }).join('') + '</ul>');
+  if (t.ojo && t.ojo.length) s += sec('⚠️', 'Ojo', '<ul class="tk-l">' + t.ojo.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>', 'warn');
+  if (t.listo) s += sec('✅', 'Quedó bien si…', '<p>' + esc(t.listo) + '</p>', 'ok');
+  if (t.porque) s += sec('🎯', 'Por qué no se puede dejar para después', '<p>' + esc(t.porque) + '</p>');
+  if (t.guia && (PLAN.guias || {})[t.guia]) s += '<button class="ac-guia" data-tkguia="' + esc(t.guia) + '" data-tkid="' + esc(t.id) + '">📘 Ver la guía completa</button>';
+  return s + '<div class="tk-pie"><button class="ac-btn" data-done="' + esc(t.id) + '">' + (done ? '✓ Hecho · deshacer' : 'Ya lo hice ✔') + '</button>' + btnPosponer(t) +
+    (volver ? '<button class="btn ghost block" data-tkdia="' + volver + '">← Volver al día</button>' : '') + '<button class="btn ghost block" data-tkx>Cerrar</button></div></div>';
+}
+function abrirTarea(id, volver) {
+  var t = allTasks().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+  openModal(tareaHTML(t, volver)); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0;
+}
+document.addEventListener('click', function (e) {
+  var c = function (s) { return e.target.closest && e.target.closest(s); }, m = c('#modal'), b;
+  if (m) {
+    if (c('[data-tkx]')) return closeModal();
+    if ((b = c('[data-tkcod]'))) return pedirCodigo(b.dataset.tkcod);
+    if ((b = c('[data-tkdia]'))) return abrirDia(b.dataset.tkdia);
+    if ((b = c('[data-tkguia]'))) return abrirGuia(b.dataset.tkguia, b.dataset.tkid);
+    if ((b = c('[data-tkback]'))) return abrirTarea(b.dataset.tkback);
+    if ((b = c('[data-done]'))) { toggleDone(b.dataset.done, b); return closeModal(); }
+    if ((b = c('[data-tarea]'))) return abrirTarea(b.dataset.tarea, b.dataset.vd);
+    return;
+  }
+  if (c('[data-done],[data-pos],a,input,summary')) return;
+  if ((b = c('[data-tarea]'))) abrirTarea(b.dataset.tarea);
+});
 function filaHTML(t) {
   var v = VERBO[t.tipo] || ['📌'];
-  return '<div class="nx" data-dia="' + t.fecha + '"><span class="nx-d">' + cuando(t.fecha) + '</span><span class="nx-t">' + v[0] + ' ' + esc(t.titulo) + '</span>' + (t.monto ? '<b class="num">' + moneyK(t.monto) + '</b>' : '<span></span>') + '</div>';
+  return '<div class="nx" role="button" tabindex="0" data-tarea="' + esc(t.id) + '"><span class="nx-d">' + cuando(t.fecha) + '</span><span class="nx-t">' + v[0] + ' ' + esc(t.titulo) + '</span>' + (t.monto ? '<b class="num">' + moneyK(t.monto) + '</b>' : '<span></span>') + '</div>';
 }
 function taskHTML(t) { return cardHTML(t); }
 function toggleDone(id, el) {
@@ -626,7 +670,7 @@ function guiaHTML(key) {
   function sec(ic, t, body) { return body ? '<div class="g-sec"><div class="g-h">' + ic + ' ' + t + '</div>' + body + '</div>' : ''; }
   return '<div class="guia"><div class="g-tag">📘 Guía paso a paso</div><h2>' + esc(g.titulo) + '</h2><p class="g-que">' + esc(g.que) + '</p>' +
     (g.fotos || []).map(function (f) { return '<div class="g-foto"><img src="' + f.img + '" alt="' + esc(f.n) + '"><h3>' + esc(f.n) + ' <b>' + esc(f.precio) + '</b></h3>' + f.t.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>'; }).join('') +
-    sec('🪜', 'Cómo se hace', '<ol class="g-pasos">' + (g.pasos || []).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ol>') +
+    sec('🪜', 'Cómo se hace', '<ol class="g-pasos">' + (g.pasos || []).map(pasoHTML).join('') + '</ol>') +
     sec('🙋', '¿Quién lo hace?', '<p>' + esc(g.quien) + '</p>') +
     sec('💸', '¿Cuesta algo o te descuentan algo?', '<p>' + esc(g.costo) + '</p>') +
     sec('🔁', '¿De dónde sale o a dónde llega la plata?', '<p>' + esc(g.plata) + '</p>') +
@@ -634,7 +678,7 @@ function guiaHTML(key) {
     ((g.ojo || []).length ? sec('⚠️', 'Ojo', '<ul class="g-ojo">' + g.ojo.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ul>') : '') +
     '<button class="btn block" id="mclose" style="margin-top:.9rem">Entendido</button></div>';
 }
-function abrirGuia(key) { openModal(guiaHTML(key)); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0; }
+function abrirGuia(key, tarea) { openModal(guiaHTML(key) + (tarea ? '<button class="btn ghost block" data-tkback="' + esc(tarea) + '" style="margin-top:.5rem">← Volver a la tarea</button>' : '')); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0; }
 
 document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-copia]'); if (!b) return; navigator.clipboard.writeText(b.previousElementSibling.textContent).then(function () { b.textContent = 'Copiado ✓'; }, function () { toast('Mantén presionado el texto para copiarlo'); }); });
 
@@ -652,7 +696,7 @@ function diaHTML(f, guia) {
   if (ins.length) h += '<div class="g-sec"><div class="g-h">💰 Ese día te entra</div><ul class="g-ojo">' + ins.map(function (i) { return '<li>' + esc(i.concepto) + ': <b>' + money(i.monto) + '</b></li>'; }).join('') + '</ul><p><b>Total: ' + money(entra) + '</b></p></div>';
   h += '<div class="g-sec"><div class="g-h">✅ Haces esto, en este orden</div>' + (ts.length ? '<ol class="g-pasos">' + ts.map(function (t) {
       return '<li><b>' + esc(t.titulo) + '</b>' + (t.monto ? ' — <b>' + money(t.monto) + '</b>' : '') + ((t.desde || t.hacia) ? '<br><span class="small muted">' + (t.desde ? 'Desde ' + esc(t.desde) : '') + (t.hacia ? ' → a ' + esc(t.hacia) : '') + '</span>' : '') + partesHTML(t.partes) +
-        (t.partes ? '' : '<br>') + '<button class="ac-guia" ' + (t.guia && (PLAN.guias || {})[t.guia] ? 'data-g2="' + t.guia + '"' : 'data-gt="' + esc(t.id) + '"') + ' style="margin-top:.35rem">📘 Cómo se hace</button>' + (isDone(t.id) ? ' <span class="pill ok">✓ hecho</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p>Ese día no tienes pagos: es un hito del plan.</p>') +
+        '<button class="ac-guia" data-tarea="' + esc(t.id) + '" data-vd="' + f + '" style="margin-top:.35rem">👉 Ver cómo se hace</button>' + (isDone(t.id) ? ' <span class="pill ok">✓ hecho</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p>Ese día no tienes pagos: es un hito del plan.</p>') +
     (sale ? '<p><b>Total que sale (pagas o mueves): ' + money(sale) + '</b></p>' : '') + '</div>';
   var DEU = [['Visa Clásica', 'vc', 'la Visa Clásica'], ['Visa Infinite', 'vi', 'la Visa Infinite'], ['', 'occ', 'el crédito']]; function esDe(t, d) { return d[1] === 'occ' ? (t.guia === 'cuota_occ' || t.guia === 'ataque') : t.titulo.indexOf(d[0]) >= 0; }
   DEU.forEach(function (d) {
@@ -669,30 +713,7 @@ function diaHTML(f, guia) {
 function abrirDia(f, guia) {
   openModal(diaHTML(f, guia)); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0;
   Array.prototype.forEach.call(document.querySelectorAll('#modal [data-g2]'), function (x) { x.onclick = function (e) { e.stopPropagation(); abrirGuia(x.dataset.g2); }; });
-  Array.prototype.forEach.call(document.querySelectorAll('#modal [data-gt]'), function (x) { x.onclick = function (e) { e.stopPropagation(); abrirGuiaTarea(x.dataset.gt, f, guia); }; });
 }
-/* Guía de una tarea que no tiene guía propia: pasos según el tipo (pago, transferencia, ahorro…) + su detalle */
-function guiaTareaHTML(t) {
-  var de = t.desde || 'tu banco', a = t.hacia, m = t.monto ? money(t.monto) : 'el monto', P;
-  if (t.tipo === 'transferencia') P = ['Abre la app de ' + de + '.', 'Toca Transferir / Enviar' + (a ? ' y elige: ' + a : '') + '.', 'Escribe ' + m + ' y confirma.', 'Toma captura del comprobante.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  else if (t.tipo === 'ahorro') P = ['Abre la app de ' + de + '.', 'Pasa ' + m + (a ? ' a: ' + a : ' a tu ahorro') + '.', 'Esa plata no se toca: es para su meta.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  else if (t.tipo === 'pago') P = ['Abre la app de ' + de + ' → Pagos' + (a ? ' → ' + a : '') + '.', 'Paga ' + m + ' (antes de la fecha límite).', 'Toma captura del comprobante.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  else if (t.tipo === 'compra') P = ['Compra solo lo que dice la tarea' + (t.monto ? ', máximo ' + m : '') + '.', 'Paga con ' + (t.desde || 'débito o Nequi') + ' (nunca con tarjeta de crédito a cuotas).', 'Si pagas en efectivo, anótalo en la pestaña Efectivo.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  else if (t.tipo === 'revision') P = ['Sigue la lista del detalle, en orden.', 'Guarda lo que descargues en su carpeta de Drive.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  else P = ['Lee el detalle de abajo: ahí está qué hacer.', 'Hazlo ese mismo día.', 'Vuelve a la app y toca “Ya lo hice ✔”.'];
-  return '<div class="guia"><div class="g-tag">📘 Cómo se hace</div><h2>' + esc(t.titulo) + '</h2><p class="g-que">' + cap(fDateLong(t.fecha)) + (t.monto ? ' · <b>' + money(t.monto) + '</b>' : '') + '</p>' +
-    '<div class="g-sec"><div class="g-h">🪜 Paso a paso</div><ol class="g-pasos">' + P.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ol></div>' +
-    ((t.desde || t.hacia) ? '<div class="g-sec"><div class="g-h">🔁 ¿De dónde sale y a dónde llega?</div><p>' + (t.desde ? 'Sale de <b>' + esc(t.desde) + '</b>' : '') + (t.hacia ? (t.desde ? ' y llega a ' : 'Llega a ') + '<b>' + esc(t.hacia) + '</b>' : '') + '.</p></div>' : '') +
-    (t.partes ? '<div class="g-sec"><div class="g-h">🧾 Qué incluye</div>' + partesHTML(t.partes, t.monto) + '</div>' : '') +
-    (t.detalle ? '<div class="g-sec"><div class="g-h">📌 Detalle</div><p>' + esc(t.detalle) + '</p></div>' : '') +
-    '<button class="btn ghost block" id="gback" style="margin-top:.9rem">← Volver al día</button><button class="btn block" id="mclose" style="margin-top:.5rem">Entendido</button></div>';
-}
-function abrirGuiaTarea(id, f, guia) {
-  var t = allTasks().filter(function (x) { return x.id === id; })[0]; if (!t) return;
-  openModal(guiaTareaHTML(t)); var b = document.querySelector('#modal .box'); if (b) b.scrollTop = 0;
-  var bk = $('#gback'); if (bk) bk.onclick = function () { abrirDia(f || t.fecha, guia); };
-}
-
 /* ---------- Ruta: la línea de tiempo completa ---------- */
 function primerCero(id) { var m = PLAN.meses.filter(function (x) { return (x.saldosFin || {})[id] != null && x.saldosFin[id] <= 0; })[0]; return m ? m.id : null; }
 function vRuta() {

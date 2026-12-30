@@ -381,3 +381,23 @@ details .lp:not([open]) > summary::after { content: "＋"; }
 .lp > summary::after { float: none; }
 .pts .lp { margin: 0; padding: .34rem 0; border-bottom: 1px dashed var(--line); } .pts .lp:last-child { border-bottom: 0; }
 .mt { display: flex; justify-content: space-between; gap: .7rem; padding: .16rem 0; } .mt span { min-width: 0; overflow-wrap: anywhere; } .mt b { white-space: nowrap; color: var(--ink); }
+
+/* ---------- Ventana de una tarea (v16) ---------- */
+.ac[data-tarea], .nx[data-tarea] { cursor: pointer; } .ac-que { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; line-height: 1.4; }
+.tk { --tk: var(--brand); } .tk.v-pago { --tk: var(--c4); } .tk.v-transf { --tk: var(--c5); } .tk.v-ahorro { --tk: var(--ok); } .tk.v-compra { --tk: var(--c3); } .tk.v-tramite { --tk: var(--c2); }
+.tk-top { display: flex; justify-content: space-between; align-items: center; } .tk-v { font-size: .74rem; font-weight: 800; letter-spacing: .03em; color: var(--tk); background: color-mix(in srgb, var(--tk) 13%, var(--card)); padding: .3rem .7rem; border-radius: 999px; }
+.tk-x { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--soft); color: var(--ink); font-size: 1.05rem; cursor: pointer; }
+.tk h2 { margin: .5rem 0 .55rem; font-size: 1.3rem; line-height: 1.25; overflow-wrap: anywhere; }
+.tk-chips { display: flex; flex-wrap: wrap; gap: .35rem; } .tk-chips span { font-size: .8rem; font-weight: 600; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: .25rem .55rem; }
+.tk-m { font-size: 2.1rem; font-weight: 800; color: var(--tk); margin: .7rem 0 .1rem; line-height: 1.1; }
+.tk-flow { display: flex; align-items: stretch; gap: .5rem; margin: .6rem 0 0; } .tk-flow > div { flex: 1; min-width: 0; border: 2px solid var(--line); border-radius: 14px; padding: .55rem .65rem; overflow-wrap: anywhere; line-height: 1.25; } .tk-flow > div:last-child:not(:first-child) { border-color: var(--tk); }
+.tk-flow small { display: block; font-size: .68rem; font-weight: 800; color: var(--muted); margin-bottom: .15rem; } .tk-flow b { font-size: .92rem; } .tk-flow em { align-self: center; font-style: normal; color: var(--tk); font-size: 1.3rem; }
+.tk-s { margin-top: 1.15rem; } .tk-s h3 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .45rem; font-size: 1.02rem; } .tk-s h3 i { font-style: normal; } .tk-s p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.tk-s.warn, .tk-s.ok { border-radius: 16px; padding: .8rem .9rem; } .tk-s.warn { background: var(--warn-soft); } .tk-s.ok { background: var(--ok-soft); }
+.tk-p, .g-pasos { overflow-wrap: anywhere; } .tk-p { list-style: none; counter-reset: p; margin: 0; padding: 0; }
+.tk-p li { counter-increment: p; position: relative; padding: .1rem 0 1.05rem 3rem; min-height: 2.6rem; } .tk-p li::before { content: counter(p); position: absolute; left: 0; top: 0; width: 2.1rem; height: 2.1rem; display: grid; place-items: center; border-radius: 50%; background: var(--tk); color: #fff; font-weight: 800; z-index: 1; }
+.tk-p li:not(:last-child)::after { content: ''; position: absolute; left: 1rem; top: 2.1rem; bottom: 0; width: 2px; background: var(--line); } .tk-p li:last-child { padding-bottom: .2rem; }
+.tk-p b, .g-pasos li > b { display: block; line-height: 1.3; } .tk-p span { display: block; color: var(--muted); line-height: 1.45; margin-top: .1rem; }
+.tk-l { margin: 0; padding-left: 1.15rem; } .tk-l li { margin: 0 0 .5rem; line-height: 1.45; overflow-wrap: anywhere; } .tk-l li:last-child { margin-bottom: 0; }
+.tk-pie { margin-top: 1rem; display: grid; gap: .5rem; } .tk-pie .ac-btn { margin-top: 0; }
+.tk-cod { text-align: center; margin: 1rem 0 .6rem; padding: 1.1rem; border-radius: 18px; background: var(--soft); } .tk-cod > div { font-size: 2rem; } .tk-cod p { color: var(--muted); margin: .3rem 0 .8rem; }
